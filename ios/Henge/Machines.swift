@@ -32,6 +32,14 @@ struct VirtualMac: Identifiable, Codable, Hashable {
     var rom: URL { directory.appendingPathComponent("AVPBooter.vmapple2.bin") }
     var disk: URL { directory.appendingPathComponent("disk.img") }
     var aux: URL { directory.appendingPathComponent("auxiliary.bin") }
+    /// An optional second data disk: attached as a plain virtio-blk device whenever this file exists.
+    var extraDisk: URL { directory.appendingPathComponent("extra.img") }
+    var extraDiskBytes: Int64? {
+        (try? FileManager.default.attributesOfItem(atPath: extraDisk.path)[.size] as? Int64) ?? nil
+    }
+    var extraDiskBytesUsed: Int64 {
+        Int64((try? extraDisk.resourceValues(forKeys: [.totalFileAllocatedSizeKey]))?.totalFileAllocatedSize ?? 0)
+    }
 }
 
 /// How much RAM a Mac gets. The engine first asks the kernel to leave it out of Henge's footprint,
@@ -277,6 +285,35 @@ final class Machines: ObservableObject {
         all.removeAll { $0.id == mac.id }
         all.append(mac)
         save()
+    }
+
+    /// A blank, sparse second disk. macOS sees it as an uninitialized disk: erase it once in Disk Utility.
+    func addExtraDisk(to mac: VirtualMac, gigabytes: Int) {
+        let fm = FileManager.default
+        guard !fm.fileExists(atPath: mac.extraDisk.path) else { return }
+        do {
+            guard fm.createFile(atPath: mac.extraDisk.path, contents: nil) else {
+                throw NSError(domain: "Henge", code: 1, userInfo: [NSLocalizedDescriptionKey: "Cannot create the second disk."])
+            }
+            let h = try FileHandle(forWritingTo: mac.extraDisk)
+            try h.truncate(atOffset: UInt64(gigabytes) << 30) // sparse: blocks are only used as macOS writes them
+            try h.close()
+            HengeLog.log("machines", "\(mac.name): added a \(gigabytes) GB second disk")
+        } catch {
+            try? fm.removeItem(at: mac.extraDisk)
+            lastError = error.localizedDescription
+        }
+        objectWillChange.send()
+    }
+
+    func removeExtraDisk(from mac: VirtualMac) {
+        do {
+            try FileManager.default.removeItem(at: mac.extraDisk)
+            HengeLog.log("machines", "\(mac.name): removed the second disk")
+        } catch {
+            lastError = error.localizedDescription
+        }
+        objectWillChange.send()
     }
 
     func update(_ mac: VirtualMac) {

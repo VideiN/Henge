@@ -45,6 +45,13 @@ void henge_vm_set_identity(const char *soc_name, const char *product_name, const
     snprintf(identity_model, sizeof identity_model, "%s", model_id ? model_id : "");
 }
 
+/* A second data disk for the next boot (Machines.swift: extra.img), or none. */
+static char extra_disk_path[1024];
+
+void henge_vm_set_extra_disk(const char *path) {
+    snprintf(extra_disk_path, sizeof extra_disk_path, "%s", path ? path : "");
+}
+
 static void on_exit(int reason) {
     pthread_rwlock_wrlock(&api_lock);
     state = 3;
@@ -196,6 +203,7 @@ static int boot_or_resume(const char *rom, const char *disk, const char *aux, ui
         return failed_start();
     }
     HvVmConfig c = {.rom = rom, .disk = disk, .aux = aux, .ecid = ecid, .seed = seed, .ram_mb = ram_mb, .ncpus = cpus, .log = 1,
+                    .extra_disk = extra_disk_path[0] ? extra_disk_path : NULL,
                     .soc_name = identity_soc[0] ? identity_soc : NULL,
                     .product_name = identity_name[0] ? identity_name : NULL,
                     .model_id = identity_model[0] ? identity_model : NULL,

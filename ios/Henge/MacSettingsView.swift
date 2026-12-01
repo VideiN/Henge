@@ -7,6 +7,8 @@ struct MacSettingsView: View {
     @State private var mac: VirtualMac
     @State private var confirmDelete = false
     @State private var movingExport = false
+    @State private var extraGB = 64
+    @State private var confirmRemoveExtra = false
     @AppStorage("henge.cpus") private var cpus = 4
 
     init(mac: VirtualMac) { _mac = State(initialValue: mac) }
@@ -120,6 +122,9 @@ struct MacSettingsView: View {
                 .padding(17)
                 .deskCard()
 
+                DeskHeading("Second Disk")
+                secondDisk
+
                 DeskHeading("Manage")
                 manage
             }
@@ -137,6 +142,11 @@ struct MacSettingsView: View {
             case .failure(let error): machines.lastError = error.localizedDescription
             }
         }
+        .confirmationDialog("Remove the second disk?", isPresented: $confirmRemoveExtra, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { machines.removeExtraDisk(from: mac) }
+        } message: {
+            Text("Everything on it is deleted from this \(Device.name).")
+        }
         .confirmationDialog("Delete \(mac.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
                 machines.delete(mac.id)
@@ -145,6 +155,45 @@ struct MacSettingsView: View {
         } message: {
             Text("Its disk is removed from this \(Device.name).")
         }
+    }
+
+    /// One more disk, attached as a plain virtio-blk device. The Mac must be off to add or remove it.
+    private var secondDisk: some View {
+        let running = henge_vm_state() == 1 || henge_vm_state() == 4
+        return VStack(alignment: .leading, spacing: 12) {
+            if let size = mac.extraDiskBytes {
+                HStack {
+                    Text("\(ByteText.string(UInt64(max(mac.extraDiskBytesUsed, 0)))) used").font(.system(size: 16))
+                    Spacer()
+                    Text("of \(ByteText.string(UInt64(max(size, 0))))").font(.system(size: 16)).foregroundStyle(Desk.dim)
+                }
+                DeskBar(fraction: Double(mac.extraDiskBytesUsed) / Double(max(size, 1)))
+                Text("The first time, macOS shows it as a disk it cannot read: choose Initialize, or erase it in Disk Utility as APFS. Export does not include it.")
+                    .font(.system(size: 13)).foregroundStyle(Desk.dim)
+                Button("Remove Second Disk", role: .destructive) { confirmRemoveExtra = true }
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.bad)
+                    .disabled(running)
+            } else {
+                Stepper(value: $extraGB, in: 8...512, step: 8) {
+                    HStack {
+                        Text("Size").font(.system(size: 16))
+                        Spacer()
+                        Text("\(extraGB) GB").font(.system(size: 16, weight: .semibold))
+                    }
+                }
+                Text("Takes up storage only as macOS writes to it. Applies the next time this Mac starts.")
+                    .font(.system(size: 13)).foregroundStyle(Desk.dim)
+                Button("Add Second Disk") { machines.addExtraDisk(to: mac, gigabytes: extraGB) }
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(Desk.accentLight)
+                    .disabled(running)
+            }
+            if running {
+                Text("Shut down this Mac to change it.").font(.system(size: 13)).foregroundStyle(Desk.dim)
+            }
+        }
+        .padding(17)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .deskCard()
     }
 
     private var manage: some View {

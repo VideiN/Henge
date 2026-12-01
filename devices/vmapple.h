@@ -64,6 +64,7 @@ typedef struct HvVmapple {
     HvAes *aes;
     struct HvPvgLite *pvg;   /* our own graphics device (the Mac replaces it with the framework) */
     HvVirtioBlk *aux_blk, *root_blk;
+    HvVirtioBlk *extra_blk;  /* an optional second data disk (plain virtio-blk), added last on the bus */
     HvVirtioNet *net;
     HvVirtioSnd *snd;
     HvVirtioBalloon *balloon; /* HV_BALLOON=MB (the first target; 0 = none yet) adds it; off by default until tried on a phone */
@@ -84,6 +85,9 @@ typedef struct HvVmapple {
    Guest RAM is reserved, not committed: pages are only used once touched. */
 int hv_vmapple_create(HvVmapple *b, HvMachine *m, HvCpu *cpus, uint64_t ram_size, HvDisk *root, HvDisk *aux,
                       const HvCfgParams *cfg, const uint8_t mac[6]);
+/* After hv_vmapple_create, before the CPUs run: a second data disk as a plain virtio-blk device. It goes last on
+   the PCI bus, so every other device keeps the slot it has without one. 0, or -1. */
+int hv_vmapple_add_disk(HvVmapple *b, HvDisk *disk);
 /* Copies a boot ROM image into the firmware region. */
 int hv_vmapple_load_rom(HvVmapple *b, const char *path);
 /* CPU reset: EL1, MMU off, interrupts masked, at the start of the ROM. */

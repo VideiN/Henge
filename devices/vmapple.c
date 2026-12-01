@@ -228,6 +228,7 @@ static uint64_t tick_locked(HvMachine *m, HvCpu *cpu) {
     hv_pvg_lite_poll(b->pvg);
     hv_virtio_blk_poll(b->root_blk);
     hv_virtio_blk_poll(b->aux_blk);
+    hv_virtio_blk_poll(b->extra_blk);
     hv_xhci_poll(b->usb);
     hv_virtio_input_poll(b->keyboard);
     hv_virtio_input_poll(b->mouse);
@@ -358,11 +359,18 @@ void hv_vmapple_reset_cpu(HvVmapple *b) {
     }
 }
 
+int hv_vmapple_add_disk(HvVmapple *b, HvDisk *disk) {
+    if (!disk || b->extra_blk) return -1;
+    b->extra_blk = hv_virtio_blk_create(b->m, b->pcie, disk, HV_VBLK_PLAIN);
+    return b->extra_blk ? 0 : -1;
+}
+
 void hv_vmapple_destroy(HvVmapple *b) {
     if (b->prefault_started) pthread_join(b->prefault_thread, NULL);
     /* Device workers and GPU completions can still touch RAM and the GIC. */
     hv_virtio_blk_destroy(b->root_blk);
     hv_virtio_blk_destroy(b->aux_blk);
+    hv_virtio_blk_destroy(b->extra_blk);
     hv_pvg_lite_destroy(b->pvg);
     if (b->vusb) {
         hv_vusb_set_online(b->vusb, 0);

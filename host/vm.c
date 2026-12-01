@@ -36,7 +36,7 @@ static os_unfair_lock display_lock = OS_UNFAIR_LOCK_INIT;
 static CFTypeRef display_layer;
 static int display_layer_set;
 static _Atomic(HvPvgLite *) display_pvg; /* published only when the board is ready */
-static HvDisk disk = {.fd = -1, .wfd = -1}, aux = {.fd = -1, .wfd = -1};
+static HvDisk disk = {.fd = -1, .wfd = -1}, aux = {.fd = -1, .wfd = -1}, extra = {.fd = -1, .wfd = -1};
 static int machine_created, signals_installed;
 static uint64_t boot_args_offset;
 static double boot_last_scan;
@@ -272,6 +272,8 @@ int hv_vm_create(const HvVmConfig *c, char *err, size_t errlen) {
     if (hv_disk_open(&disk, c->disk, 0, 0) != 0) return fail(err, errlen, "Cannot open the disk image.");
     if (hv_disk_open(&aux, c->aux, c->aux_offset ? c->aux_offset : 16384, 0) != 0)
         return fail(err, errlen, "Cannot open the auxiliary storage.");
+    if (c->extra_disk && hv_disk_open(&extra, c->extra_disk, 0, 0) != 0)
+        return fail(err, errlen, "Cannot open the second disk.");
     size_t jit = c->jit_bytes ? c->jit_bytes : (size_t)768 << 20;
     int r = c->jit_rx ? hv_machine_init_jit(&m, c->jit_rx, c->jit_rw, jit) : hv_machine_init(&m, jit);
     if (r != 0) return fail(err, errlen, "Cannot set up the JIT region.");
@@ -291,6 +293,7 @@ int hv_vm_create(const HvVmConfig *c, char *err, size_t errlen) {
     static const uint8_t mac[6] = {0x02, 0x48, 0x56, 0x4d, 0x00, 0x01};
     if (hv_vmapple_create(&board, &m, cpus, (c->ram_mb ? c->ram_mb : 2048) << 20, &disk, &aux, &cfg, mac) != 0)
         return fail(err, errlen, "Cannot build the machine (not enough memory for the guest's RAM?).");
+    if (extra.fd >= 0 && hv_vmapple_add_disk(&board, &extra) != 0) return fail(err, errlen, "Cannot attach the second disk.");
     if (hv_vmapple_load_rom(&board, c->rom) != 0) return fail(err, errlen, "Cannot read the ROM (AVPBooter.vmapple2.bin).");
     hv_vmapple_reset_cpu(&board);
     dt_fixup_on = !c->installer && hv_dt_fixup_start(board.ram, board.ram_size, VMAPPLE_MEM, c->product_name, c->model_id);
@@ -332,6 +335,7 @@ void hv_vm_destroy(void) {
     hv_vmapple_destroy(&board);
     hv_disk_close(&disk);
     hv_disk_close(&aux);
+    hv_disk_close(&extra);
     hv_machine_free(&m);
     memset(cpus, 0, sizeof cpus);
     ncpus = 0;
@@ -433,12 +437,19 @@ int hv_vm_disk_identity(char *out, size_t n) {
     snprintf(out, n, "disk %llu %lld %ld.%09ld aux %llu %lld %ld.%09ld", (unsigned long long)a.st_ino, (long long)a.st_size,
              (long)a.st_mtimespec.tv_sec, (long)a.st_mtimespec.tv_nsec, (unsigned long long)b.st_ino, (long long)b.st_size,
              (long)b.st_mtimespec.tv_sec, (long)b.st_mtimespec.tv_nsec);
+    struct stat e;
+    if (extra.fd >= 0 && fstat(extra.fd, &e) == 0) { /* only with a second disk: a Mac without one keeps its old identity */
+        size_t used = strlen(out);
+        if (used < n) snprintf(out + used, n - used, " extra %llu %lld %ld.%09ld", (unsigned long long)e.st_ino, (long long)e.st_size,
+                                 (long)e.st_mtimespec.tv_sec, (long)e.st_mtimespec.tv_nsec);
+    }
     return 0;
 }
 
 void hv_vm_flush_disks(void) {
     hv_disk_flush(&disk);
     hv_disk_flush(&aux);
+    if (extra.fd >= 0) hv_disk_flush(&extra);
 }
 
 int hv_vm_run_cpu0(void) {
@@ -474,10 +485,11 @@ int hv_vm_finish_pause(void) {
     paused_wall_ns = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
     hv_virtio_blk_stop(board.root_blk);
     hv_virtio_blk_stop(board.aux_blk);
+    hv_virtio_blk_stop(board.extra_blk);
     if (sound_on) hv_audio_detach(); /* the host's player stops; the stream's state stays in the device */
     hv_pvg_lite_quiesce(board.pvg);
     hv_dev_lock(&m);
-    int idle = hv_virtio_blk_idle(board.root_blk) && hv_virtio_blk_idle(board.aux_blk);
+    int idle = hv_virtio_blk_idle(board.root_blk) && hv_virtio_blk_idle(board.aux_blk) && hv_virtio_blk_idle(board.extra_blk);
     hv_dev_unlock(&m);
     if (!idle) fprintf(stderr, "hengevm: pause: disk requests still in flight; it cannot be saved like this\n");
     pause_clean = idle;
@@ -550,6 +562,7 @@ int hv_vm_continue(void) {
     }
     hv_virtio_blk_start(board.root_blk);
     hv_virtio_blk_start(board.aux_blk);
+    hv_virtio_blk_start(board.extra_blk);
     if (sound_on) {
         hv_audio_attach(board.snd);
         hv_virtio_snd_resume(board.snd);
@@ -580,6 +593,7 @@ static void *cpu0_thread(void *unused) {
     /* A DMA worker can still be writing after the guest CPUs have exited. */
     hv_virtio_blk_stop(board.root_blk);
     hv_virtio_blk_stop(board.aux_blk);
+    hv_virtio_blk_stop(board.extra_blk);
     hv_audio_detach();
     hv_vm_flush_disks();
     if (exit_cb) exit_cb(r);

@@ -613,6 +613,12 @@ struct SessionView: View {
         } else {
             henge_vm_set_identity(nil, nil, nil)
         }
+        if FileManager.default.fileExists(atPath: mac.extraDisk.path) {
+            henge_vm_set_extra_disk(mac.extraDisk.path)
+            HengeLog.log("session", "second disk attached (\(ByteText.string(UInt64(max(mac.extraDiskBytes ?? 0, 0)))))")
+        } else {
+            henge_vm_set_extra_disk(nil)
+        }
         var rc: Int32 = -1
         if InstantResume.enabled, let at = InstantResume.saved(for: mac, ramMB: ram, cpus: cpus) {
             HengeLog.log("resume", "picking up the Mac saved \(Int(Date().timeIntervalSince(at))) s ago")

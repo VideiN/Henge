@@ -498,6 +498,7 @@ static void save_devices(W *w, HvVmapple *b) {
     if (b->root_blk) save_virtio(w, VBLK, &b->root_blk->vio);
     if (b->aux_blk) save_virtio(w, VBLK, &b->aux_blk->vio);
     if (b->net) save_virtio(w, VNET, &b->net->vio);
+    if (b->extra_blk) save_virtio(w, VBLK, &b->extra_blk->vio);
     if (b->snd) {
         HvVirtioSnd *d = b->snd;
         save_virtio(w, VSND, &d->vio);
@@ -558,6 +559,7 @@ static int load_devices(R *r, HvVmapple *b, void **display, uint64_t *display_le
     if (b->root_blk && load_virtio(r, VBLK, &b->root_blk->vio)) return -1;
     if (b->aux_blk && load_virtio(r, VBLK, &b->aux_blk->vio)) return -1;
     if (b->net && load_virtio(r, VNET, &b->net->vio)) return -1;
+    if (b->extra_blk && load_virtio(r, VBLK, &b->extra_blk->vio)) return -1;
     if (b->snd) {
         HvVirtioSnd *d = b->snd;
         uint64_t wc[4];

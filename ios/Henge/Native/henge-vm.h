@@ -83,6 +83,8 @@ void henge_vm_set_display(uint32_t width, uint32_t height);
    identifier (hw.model). The chip goes through the config region; the other two
    are fixed up in the guest's device tree while iBoot runs (host/dt_fixup.c). */
 void henge_vm_set_identity(const char *soc_name, const char *product_name, const char *model_id);
+/* A second data disk image attached on the next boot or resume (NULL: none). */
+void henge_vm_set_extra_disk(const char *path);
 /* The panel's physical size; 0, 0 for the default (a ~122 ppi, 1x screen). Before boot. */
 void henge_vm_set_display_mm(uint32_t width_mm, uint32_t height_mm);
 void henge_vm_key(uint16_t code, int down);
